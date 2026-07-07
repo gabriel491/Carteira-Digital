@@ -7,7 +7,7 @@ const api = axios.create({
 
 // Interceptador para adicionar o token de autenticação em todas as requisições
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("@Finance:token")
+  const token = localStorage.getItem("@FinanceApp:token")
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
