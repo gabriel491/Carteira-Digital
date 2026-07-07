@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import api from "../../services/api";
 import "./Dashboard.css";
 import { useNavigate } from "react-router-dom";
@@ -18,21 +18,21 @@ const navigate = useNavigate();
   const [description, setDescription] = useState("");
 
   // Função para buscar despesas
-  const fetchExpenses = async () => {
+  const fetchExpenses = useCallback(async () => {
     try {
       const response = await api.get(`/expenses/${userId}`);
       setExpenses(response.data);
     } catch (error) {
       console.error("Erro ao buscar despesas do backend:", error);
     }
-  };
+  }, [userId]);
 
   useEffect(() => {
     const loadData = async () => {
       await fetchExpenses();
     };
     loadData();
-  }, []);
+  }, [fetchExpenses]);
 
   // Função para enviar a nova despesa ao Backend
   const handleSubmit = async (e) => {
@@ -89,7 +89,7 @@ const navigate = useNavigate();
       await fetchExpenses();
       alert("Despesa excluída com sucesso! 🗑️");
     } catch (error) {
-      console.log("Erro ao deletar despesa: ", +error);
+      console.log("Erro ao deletar despesa: ", error);
       alert("Erro ao excluir despesa.");
     }
   };
@@ -101,12 +101,12 @@ const navigate = useNavigate();
       const upadateStatus = { isPaid: !currentStatus };
 
       // Faz o disparo PATCH para a rota do backend
-      await api.patch(`expenses/${expenseId}`, upadateStatus);
+      await api.patch(`/expenses/${expenseId}`, upadateStatus);
 
       // chamamos o GET novamente para atualizar a lista na tela
       await fetchExpenses();
     } catch (error) {
-      console.log("Erro ao atualizar status da despesa: ", +error);
+      console.log("Erro ao atualizar status da despesa: ", error);
       alert("Não foi possível atualizar o status de pagamento.");
     }
   };
