@@ -68,7 +68,7 @@ app.delete("/expenses/:id", async (req, res) => {
         }
 
         res.status(200).json(deletedExpense);
-    } catch {
+    }  catch (error) {
         res.status(500).send("Erro ao deletar despesa: " + error.message);
     }
 })
