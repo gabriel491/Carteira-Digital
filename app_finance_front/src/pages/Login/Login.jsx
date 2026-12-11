@@ -6,13 +6,15 @@ import "./Login.css";
 function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
   const navigate = useNavigate();
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    setError("");
 
     if (!email || !password) {
-      alert("Preencha todos os campos!");
+      setError("Preencha todos os campos.");
       return;
     }
 
@@ -36,26 +38,25 @@ function Login() {
       localStorage.setItem("@FinanceApp:userId", user.id || user._id); // Dependendo de como o backend retorna o ID, pode ser 'id' ou '_id'
       localStorage.setItem("@FinanceApp:userName", user.firstName);
 
-      alert(`Bem vindo de Volta, ${user.firstName}! 🚀`);
-
-      // Redirecionar para a página de dashboard
       navigate("/dashboard");
     } catch (error) {
       console.error("Erro ao fazer login:", error);
       const errorMsg =
         error.response?.data?.message || "Erro ao conectar com o servidor.";
-      alert("Ops! " + errorMsg);
+      setError(`Não foi possível entrar. ${errorMsg}`);
     }
   };
   return (
     <div className="login-container">
       <div className="login-card">
         <h1>🔐 Acessar Finanças</h1>
+        {error && <p className="form-message form-message--error" role="alert">{error}</p>}
 
         <form onSubmit={handleLogin}>
           <div className="form-group">
             <input
               type="email"
+              autoComplete="email"
               placeholder="Seu e-mail"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -64,6 +65,7 @@ function Login() {
           <div className="form-group">
             <input
               type="password"
+              autoComplete="current-password"
               placeholder="Sua senha"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

@@ -4,6 +4,7 @@ const cors = require('cors');
 const ExpenseModel = require("../src/models/expenseControl.model");
 const UserModel = require("../src/models/user.model");
 const { register, login } = require("../src/controller/authController")
+const authMiddleware = require("../src/middleware/authMiddleware");
 
 const app = express();
 // Libera o acesso ao Frontend
@@ -20,9 +21,12 @@ app.post("/auth/register", register);
 app.post("/auth/login", login);
 
 // Criar nova despesa
-app.post("/expenses", async (req, res) =>{
+app.post("/expenses", authMiddleware, async (req, res) =>{
     try {
-        const newExpense = await ExpenseModel.create(req.body)
+        const { itemName, description, value, date, isPaid, category } = req.body;
+        const newExpense = await ExpenseModel.create({
+            user: req.userId, itemName, description, value, date, isPaid, category
+        });
 
         res.status(201).json(newExpense)
     } catch (error) {
@@ -31,12 +35,9 @@ app.post("/expenses", async (req, res) =>{
 })
 
 // Buscar todas as despesas de um usuário específico
-app.get("/expenses/:userId", async (req, res) => {
+app.get("/expenses", authMiddleware, async (req, res) => {
     try {
-        const userId = req.params.userId;
-
-        // Filtra no banco de dados onde o campo 'user' seja igual ao ID recebido
-        const expenses = await ExpenseModel.find({ user: userId });
+        const expenses = await ExpenseModel.find({ user: req.userId });
 
         res.status(200).json(expenses)
     } catch (error) {
@@ -46,11 +47,17 @@ app.get("/expenses/:userId", async (req, res) => {
 
 // Atualizar uma despesa por ID
 // o :id que utilizamos nessa rota é o ID da despesa, não do usuário.
-app.patch("/expenses/:id", async (req, res) => {
+app.patch("/expenses/:id", authMiddleware, async (req, res) => {
     try {
-        // O req.body vai ser o que o usuário quer mudar (ex: { isPaid: true })
-        // { new: true } faz o Mongoose retornar o documento já atualizado
-        const updatedExpense = await ExpenseModel.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const updates = {};
+        if (typeof req.body.isPaid === "boolean") updates.isPaid = req.body.isPaid;
+        if (!Object.keys(updates).length) {
+            return res.status(400).json({ message: "Nenhum campo válido para atualizar." });
+        }
+        const updatedExpense = await ExpenseModel.findOneAndUpdate(
+            { _id: req.params.id, user: req.userId }, updates, { new: true, runValidators: true }
+        );
+        if (!updatedExpense) return res.status(404).json({ message: "Despesa não encontrada." });
         res.status(200).json(updatedExpense);
     } catch (error) {
         res.status(500).send("Erro ao atualizar despesa: " + error.message);
@@ -59,9 +66,9 @@ app.patch("/expenses/:id", async (req, res) => {
 
 // Deletar uma despesa por ID
 // o :id que utilizamos nessa rota é o ID da despesa, não do usuário.
-app.delete("/expenses/:id", async (req, res) => {
+app.delete("/expenses/:id", authMiddleware, async (req, res) => {
     try {
-        const deletedExpense = await ExpenseModel.findByIdAndDelete(req.params.id);
+        const deletedExpense = await ExpenseModel.findOneAndDelete({ _id: req.params.id, user: req.userId });
 
         if (!deletedExpense) {
             return res.status(404).send("Despesa não encontrada");
@@ -77,9 +84,9 @@ app.delete("/expenses/:id", async (req, res) => {
 // ########################### Tabela de Usuários ###########################
 
 // Listar todos os usuários
-app.get("/users", async (req, res) => {
+app.get("/users", authMiddleware, async (req, res) => {
   try {
-    const users = await UserModel.find({});
+    const users = await UserModel.find({ _id: req.userId }).select("-password");
 
     res.status(200).json(users);
   } catch (error) {
@@ -88,9 +95,10 @@ app.get("/users", async (req, res) => {
 });
 
 // Listar um usuário por ID
-app.get("/users/:id", async (req, res) => {
+app.get("/users/:id", authMiddleware, async (req, res) => {
   try {
-    const user = await UserModel.findById(req.params.id)
+    if (req.params.id !== req.userId) return res.status(403).json({ message: "Acesso negado." });
+    const user = await UserModel.findById(req.userId).select("-password");
 
     return res.status(200).json(user)
   } catch (error) {
@@ -100,9 +108,16 @@ app.get("/users/:id", async (req, res) => {
 })
 
 // Atualizar um usuário por ID
-app.patch("/users/:id", async (req, res) => {
+app.patch("/users/:id", authMiddleware, async (req, res) => {
   try {
-    const user = await UserModel.findByIdAndUpdate(req.params.id, req.body, { new: true })
+    if (req.params.id !== req.userId) return res.status(403).json({ message: "Acesso negado." });
+    const updates = {};
+    for (const key of ["firstName", "lastName", "email"]) {
+      if (typeof req.body[key] === "string") updates[key] = req.body[key];
+    }
+    const user = await UserModel.findByIdAndUpdate(req.userId, updates, {
+      new: true, runValidators: true, projection: { password: 0 }
+    });
 
     res.status(200).json(user)
   }catch (error) {
@@ -111,9 +126,10 @@ app.patch("/users/:id", async (req, res) => {
 })
 
 // Deletar um usuário por ID
-app.delete("/users/:id", async (req, res) => {
+app.delete("/users/:id", authMiddleware, async (req, res) => {
   try {
-    const user = await UserModel.findByIdAndDelete(req.params.id)
+    if (req.params.id !== req.userId) return res.status(403).json({ message: "Acesso negado." });
+    const user = await UserModel.findByIdAndDelete(req.userId).select("-password");
 
     res.status(200).json(user)
   } catch (error) {
@@ -121,17 +137,5 @@ app.delete("/users/:id", async (req, res) => {
 
   }
 })
-
-// Criar um novo usuário
-app.post("/users", async (req, res) => {
-  try {
-    const user = await UserModel.create(req.body);
-    res.status(201).json(user);
-  } catch (error) {
-    res
-      .status(500)
-      .send(error.message)
-  }
-});
 
 module.exports = app;

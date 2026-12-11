@@ -8,13 +8,17 @@ function Register() {
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const navigate = useNavigate();
 
   const handleRegister = async (e) => { 
     e.preventDefault();
+    setError("");
+    setSuccess("");
 
     if (!firstName || !lastName || !email || !password) {
-      alert("Preencha todos os campos obrigatórios!");
+      setError("Preencha todos os campos obrigatórios.");
       return;
     }
 
@@ -33,14 +37,12 @@ function Register() {
         email: cleanEmail,
         password: cleanPassword,
       });
-    alert(response.data.message || `Conta criada com sucesso! 🎉`);
-
-      // Redirecionar para a página de dashboard
-      navigate("/");
+      setSuccess(response.data.message || "Conta criada com sucesso!");
+      window.setTimeout(() => navigate("/"), 1200);
     } catch (error) {
       console.error("Erro ao registrar usuário:", error);
       const errorMsg = error.response?.data?.message || "Erro ao conectar com o servidor.";
-      alert("Ops! " + errorMsg);
+      setError(`Não foi possível criar a conta. ${errorMsg}`);
     }
   };
 
@@ -50,6 +52,8 @@ function Register() {
     <div className="register-container">
       <div className="register-card">
         <h1>📝 Criar Nova Conta</h1>
+        {error && <p className="form-message form-message--error" role="alert">{error}</p>}
+        {success && <p className="form-message form-message--success" role="status">{success}</p>}
 
         <form onSubmit={handleRegister}>
           <div className="form-group-row">

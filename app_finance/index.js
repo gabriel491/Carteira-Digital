@@ -13,4 +13,7 @@ const start = async () => {
   })
 }
 
-start()
+start().catch((error) => {
+  console.error("Não foi possível iniciar a API:", error.message);
+  process.exit(1);
+});

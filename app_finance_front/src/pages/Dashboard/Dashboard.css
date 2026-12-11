@@ -11,6 +11,10 @@
   margin-bottom: 30px;
 }
 
+.dashboard-message { margin: 0 auto 16px; max-width: 1200px; padding: 10px 12px; border-radius: 6px; }
+.dashboard-message--error { color: #8f2020; background: #fff0f0; border: 1px solid #e9b8b8; }
+.dashboard-message--success { color: #17603a; background: #edfbf2; border: 1px solid #b5e3c7; }
+
 /* Layout em duas colunas */
 .dashboard-grid {
   display: grid;

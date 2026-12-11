@@ -28,7 +28,10 @@ const register = async (req, res) => {
             password: hashedPassword
         });
 
-        res.status(201).json({ message: "Usuário cadastrado com sucesso.", user: newUser });
+        res.status(201).json({
+            message: "Usuário cadastrado com sucesso.",
+            user: { id: newUser._id, firstName: newUser.firstName, lastName: newUser.lastName, email: newUser.email }
+        });
     } catch (error) {
         console.error("Erro interno no registro:", error); 
         res.status(400).json({ message: "Erro ao registrar usuário.", error: error.message });
@@ -54,6 +57,7 @@ const login = async (req, res) => {
         }
 
         // Cria um token JWT com o ID do usuário
+        if (!JWT_SECRET) return res.status(500).json({ message: "JWT_SECRET não configurado." });
         const token = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: "1d" });
         
         // Retorna o token e os dados essenciais do usuário para o frontend

@@ -87,3 +87,7 @@
 .auth-redirect a:hover {
   text-decoration: underline;
 }
+
+.form-message { margin: 0 0 16px; padding: 10px 12px; border-radius: 6px; font-size: 14px; }
+.form-message--error { color: #8f2020; background: #fff0f0; border: 1px solid #e9b8b8; }
+.form-message--success { color: #17603a; background: #edfbf2; border: 1px solid #b5e3c7; }

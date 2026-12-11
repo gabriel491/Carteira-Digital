@@ -5,11 +5,18 @@ import { useNavigate } from "react-router-dom";
 
 function Dashboard() {
 const navigate = useNavigate();
+const [error, setError] = useState("");
+const [success, setSuccess] = useState("");
 
   const [expenses, setExpenses] = useState([]);
   // Pega dinamicamente o ID do usuário que acabou de fazer login!
   const userId = localStorage.getItem("@FinanceApp:userId");
   const userName = localStorage.getItem("@FinanceApp:userName");
+  const formatCurrency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+  useEffect(() => {
+    if (!localStorage.getItem("@FinanceApp:token") || !userId) navigate("/", { replace: true });
+  }, [navigate, userId]);
 
   // Estados para capturar os dados do formulário
   const [itemName, setItemName] = useState("");
@@ -19,8 +26,9 @@ const navigate = useNavigate();
 
   // Função para buscar despesas
   const fetchExpenses = useCallback(async () => {
+    if (!userId || !localStorage.getItem("@FinanceApp:token")) return;
     try {
-      const response = await api.get(`/expenses/${userId}`);
+      const response = await api.get("/expenses");
       setExpenses(response.data);
     } catch (error) {
       console.error("Erro ao buscar despesas do backend:", error);
@@ -37,11 +45,11 @@ const navigate = useNavigate();
   // Função para enviar a nova despesa ao Backend
   const handleSubmit = async (e) => {
     e.preventDefault(); // Evita que a página recarregue ao enviar o formulário
+    setError("");
+    setSuccess("");
 
     if (!itemName || !value || !category) {
-      alert(
-        "Por favor, preencha os campos obrigatórios (Item, Valor e Categoria)!",
-      );
+      setError("Preencha item, valor e categoria.");
       return;
     }
 
@@ -66,10 +74,10 @@ const navigate = useNavigate();
 
       // Atualiza a lista na tela chamando o GET novamente
       await fetchExpenses();
-      alert("Despesa cadastrada com sucesso! 🎉");
+      setSuccess("Despesa cadastrada com sucesso.");
     } catch (error) {
       console.error("Erro ao cadastrar despesa:", error);
-      alert("Erro ao cadastrar despesa no banco de dados.");
+      setError(error.response?.data?.message || "Não foi possível cadastrar a despesa.");
     }
   };
 
@@ -80,6 +88,8 @@ const navigate = useNavigate();
       "Tem certeza que deseja excluir esta despesa?.",
     );
     if (!confirmDelete) return;
+    setError("");
+    setSuccess("");
 
     try {
       // Faz o disparo DELETE para a rota do backend
@@ -87,15 +97,17 @@ const navigate = useNavigate();
 
       // chamamos o GET novamente para atualizar a lista na tela
       await fetchExpenses();
-      alert("Despesa excluída com sucesso! 🗑️");
+      setSuccess("Despesa excluída com sucesso.");
     } catch (error) {
       console.log("Erro ao deletar despesa: ", error);
-      alert("Erro ao excluir despesa.");
+      setError("Não foi possível excluir a despesa.");
     }
   };
 
   // Função para Atualizar o status de pagamento da despesa
   const handleTogglePaid = async (expenseId, currentStatus) => {
+    setError("");
+    setSuccess("");
     try {
       // inverter o status atual
       const upadateStatus = { isPaid: !currentStatus };
@@ -105,9 +117,10 @@ const navigate = useNavigate();
 
       // chamamos o GET novamente para atualizar a lista na tela
       await fetchExpenses();
+      setSuccess("Status da despesa atualizado.");
     } catch (error) {
       console.log("Erro ao atualizar status da despesa: ", error);
-      alert("Não foi possível atualizar o status de pagamento.");
+      setError("Não foi possível atualizar o status de pagamento.");
     }
   };
   // Função de Logout: Limpa o LocalStorage e redireciona para a página de login
@@ -118,7 +131,9 @@ const navigate = useNavigate();
 
   return (
     <div className="dashboard-container">
-      <h1 className="dashboard-title">Meu Dashboard de Despesas</h1>
+      <h1 className="dashboard-title">Meu painel de despesas</h1>
+      {error && <p className="dashboard-message dashboard-message--error" role="alert">{error}</p>}
+      {success && <p className="dashboard-message dashboard-message--success" role="status">{success}</p>}
 
       <div style={{ textAlign: "center", marginBottom: "20px" }}>
         <button
@@ -186,7 +201,7 @@ const navigate = useNavigate();
                   <div>
                     <p className="expense-name">
                       <strong>{expense.itemName}</strong> - R${" "}
-                      {expense.value.toFixed(2)}
+                      {formatCurrency.format(Number(expense.value) || 0)}
                     </p>
                     <div>
                       <span className="category-tag">
