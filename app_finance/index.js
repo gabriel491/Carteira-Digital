@@ -1,8 +1,12 @@
 const dotenv = require('dotenv')
 dotenv.config()
 
+const express = require('express')
 const connectToDatabase = require('./src/database/connect')
-const app = require('./modules/express')
+const routes = require('./modules/express')
+const app = express()
+
+app.use(routes)
 
 const PORT = process.env.PORT || 3000
 
