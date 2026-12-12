@@ -3,8 +3,10 @@ const express = require('express');
 const cors = require('cors');
 const ExpenseModel = require("../src/models/expenseControl.model");
 const UserModel = require("../src/models/user.model");
+const SharedPlan = require("../src/models/sharedPlan.model");
 const { register, login } = require("../src/controller/authController")
 const authMiddleware = require("../src/middleware/authMiddleware");
+const connectToDatabase = require("../src/database/connect");
 
 const app = express();
 // Libera o acesso ao Frontend
@@ -14,6 +16,15 @@ app.use(express.json());
 // Home
 app.get("/home", (req, res) => {
   res.send("<h1>Bem Vindo a Home</h1>");
+});
+
+app.use(async (_req, res, next) => {
+  try {
+    await connectToDatabase();
+    next();
+  } catch {
+    res.status(503).json({ message: "Banco de dados indisponível." });
+  }
 });
 
 // Rotas de Autenticação
@@ -51,6 +62,10 @@ app.patch("/expenses/:id", authMiddleware, async (req, res) => {
     try {
         const updates = {};
         if (typeof req.body.isPaid === "boolean") updates.isPaid = req.body.isPaid;
+        for (const key of ["itemName", "description", "category"]) {
+            if (typeof req.body[key] === "string") updates[key] = req.body[key];
+        }
+        if (Number.isFinite(Number(req.body.value)) && req.body.value !== "") updates.value = Number(req.body.value);
         if (!Object.keys(updates).length) {
             return res.status(400).json({ message: "Nenhum campo válido para atualizar." });
         }
@@ -79,6 +94,69 @@ app.delete("/expenses/:id", authMiddleware, async (req, res) => {
         res.status(500).send("Erro ao deletar despesa: " + error.message);
     }
 })
+
+// Planos compartilhados e pagamentos mensais
+app.get("/shared-plans", authMiddleware, async (req, res) => {
+    try {
+        const plans = await SharedPlan.find({ owner: req.userId }).sort({ createdAt: -1 });
+        res.json(plans);
+    } catch (error) {
+        res.status(500).json({ message: "Erro ao buscar planos." });
+    }
+});
+
+app.post("/shared-plans", authMiddleware, async (req, res) => {
+    try {
+        const { name, pricePerPerson, dueDay, participants } = req.body;
+        const cleanParticipants = [...new Set((Array.isArray(participants) ? participants : [])
+            .map((name) => String(name).trim()).filter(Boolean))];
+        if (!name?.trim() || !Number.isFinite(Number(pricePerPerson)) || Number(pricePerPerson) <= 0 ||
+            !Number.isInteger(Number(dueDay)) || dueDay < 1 || dueDay > 31 || !cleanParticipants.length) {
+            return res.status(400).json({ message: "Informe plano, valor, vencimento e ao menos um participante." });
+        }
+        const plan = await SharedPlan.create({
+            owner: req.userId, name: name.trim(), pricePerPerson: Number(pricePerPerson),
+            dueDay: Number(dueDay), participants: cleanParticipants.map((name) => ({ name })),
+        });
+        res.status(201).json(plan);
+    } catch (error) {
+        res.status(500).json({ message: "Erro ao cadastrar plano." });
+    }
+});
+
+app.delete("/shared-plans/:planId", authMiddleware, async (req, res) => {
+    try {
+        const plan = await SharedPlan.findOneAndDelete({ _id: req.params.planId, owner: req.userId });
+        if (!plan) return res.status(404).json({ message: "Plano não encontrado." });
+        res.status(204).end();
+    } catch (error) {
+        res.status(500).json({ message: "Erro ao excluir plano." });
+    }
+});
+
+app.patch("/shared-plans/:planId/participants/:participantId/payment", authMiddleware, async (req, res) => {
+    try {
+        const { month, paid } = req.body;
+        if (!/^\d{4}-\d{2}$/.test(month || "") || typeof paid !== "boolean") {
+            return res.status(400).json({ message: "Mês ou status de pagamento inválido." });
+        }
+        const plan = await SharedPlan.findOne({ _id: req.params.planId, owner: req.userId });
+        if (!plan) return res.status(404).json({ message: "Plano não encontrado." });
+        const participant = plan.participants.id(req.params.participantId);
+        if (!participant) return res.status(404).json({ message: "Participante não encontrado." });
+        let payment = participant.payments.find((item) => item.month === month);
+        if (!payment) {
+            participant.payments.push({ month, paid, paidAt: paid ? new Date() : undefined });
+        } else {
+            payment.paid = paid;
+            payment.paidAt = paid ? new Date() : undefined;
+        }
+        await plan.save();
+        res.json(plan);
+    } catch (error) {
+        res.status(500).json({ message: "Erro ao atualizar pagamento." });
+    }
+});
 
 
 // ########################### Tabela de Usuários ###########################

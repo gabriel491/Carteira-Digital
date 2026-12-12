@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import api from "../../services/api";
+import { FiLock } from "react-icons/fi";
 import "./Login.css";
 
 function Login() {
@@ -8,6 +10,7 @@ function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -48,8 +51,8 @@ function Login() {
   };
   return (
     <div className="login-container">
-      <div className="login-card">
-        <h1>🔐 Acessar Finanças</h1>
+      <motion.div className="login-card" initial={reduceMotion ? false : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: "easeOut" }}>
+        <h1><FiLock aria-hidden="true" /> Acessar Finanças</h1>
         {error && <p className="form-message form-message--error" role="alert">{error}</p>}
 
         <form onSubmit={handleLogin}>
@@ -77,7 +80,7 @@ function Login() {
         <p className="auth-redirect">
           Não tem uma conta? <Link to="/register" style={{ color: "#3498db", fontWeight: "bold", textDecoration: "none" }}>Cadastre-se aqui</Link>
         </p>
-      </div>
+      </motion.div>
     </div>
   );
 }

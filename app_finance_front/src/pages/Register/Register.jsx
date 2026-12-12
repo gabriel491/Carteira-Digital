@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import api from "../../services/api";
+import { FiUserPlus } from "react-icons/fi";
 import "./Register.css";
 
 function Register() {
@@ -11,6 +13,7 @@ function Register() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
 
   const handleRegister = async (e) => { 
     e.preventDefault();
@@ -50,8 +53,8 @@ function Register() {
 
   return (
     <div className="register-container">
-      <div className="register-card">
-        <h1>📝 Criar Nova Conta</h1>
+      <motion.div className="register-card" initial={reduceMotion ? false : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: "easeOut" }}>
+        <h1><FiUserPlus aria-hidden="true" /> Criar Nova Conta</h1>
         {error && <p className="form-message form-message--error" role="alert">{error}</p>}
         {success && <p className="form-message form-message--success" role="status">{success}</p>}
 
@@ -100,7 +103,7 @@ function Register() {
         <p className="auth-redirect">
           já tem uma conta? <Link to="/">Faça Login Aqui</Link>
         </p>
-      </div>
+      </motion.div>
     </div>
   );
 }
