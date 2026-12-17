@@ -4,6 +4,7 @@ const cors = require('cors');
 const ExpenseModel = require("../src/models/expenseControl.model");
 const UserModel = require("../src/models/user.model");
 const SharedPlan = require("../src/models/sharedPlan.model");
+const Income = require("../src/models/income.model");
 const { register, login } = require("../src/controller/authController")
 const authMiddleware = require("../src/middleware/authMiddleware");
 const connectToDatabase = require("../src/database/connect");
@@ -94,6 +95,53 @@ app.delete("/expenses/:id", authMiddleware, async (req, res) => {
         res.status(500).send("Erro ao deletar despesa: " + error.message);
     }
 })
+
+app.get("/incomes", authMiddleware, async (req, res) => {
+  try { res.json(await Income.find({ user: req.userId }).sort({ date: -1 })); }
+  catch { res.status(500).json({ message: "Erro ao buscar receitas." }); }
+});
+
+app.post("/incomes", authMiddleware, async (req, res) => {
+  try {
+    const { name, description, category, value, date, recurrence, status } = req.body;
+    if (!name?.trim() || !category || !Number.isFinite(Number(value)) || Number(value) <= 0 || !date || !["none", "monthly", "yearly"].includes(recurrence || "none")) return res.status(400).json({ message: "Confira os dados da receita." });
+    res.status(201).json(await Income.create({ user: req.userId, name, description, category, value: Number(value), date, recurrence: recurrence || "none", status: status || "received" }));
+  } catch { res.status(400).json({ message: "Não foi possível cadastrar a receita." }); }
+});
+
+app.patch("/incomes/:id", authMiddleware, async (req, res) => {
+  try {
+    const updates = {};
+    for (const key of ["name", "description", "category", "date", "recurrence", "status"]) if (typeof req.body[key] === "string") updates[key] = req.body[key];
+    if (req.body.value !== undefined && Number.isFinite(Number(req.body.value)) && Number(req.body.value) > 0) updates.value = Number(req.body.value);
+    const income = await Income.findOneAndUpdate({ _id: req.params.id, user: req.userId }, updates, { new: true, runValidators: true });
+    if (!income) return res.status(404).json({ message: "Receita não encontrada." });
+    res.json(income);
+  } catch { res.status(400).json({ message: "Não foi possível atualizar a receita." }); }
+});
+
+app.patch("/incomes/:id/occurrences/:month", authMiddleware, async (req, res) => {
+  try {
+    const { month } = req.params;
+    const { status } = req.body;
+    if (!/^\d{4}-\d{2}$/.test(month) || !["received", "pending"].includes(status)) return res.status(400).json({ message: "Competência ou status inválido." });
+    const income = await Income.findOne({ _id: req.params.id, user: req.userId });
+    if (!income || income.recurrence === "none") return res.status(404).json({ message: "Regra recorrente não encontrada." });
+    const occurrence = income.occurrences.find((item) => item.month === month);
+    if (occurrence) { occurrence.status = status; occurrence.receivedAt = status === "received" ? new Date() : undefined; }
+    else income.occurrences.push({ month, status, receivedAt: status === "received" ? new Date() : undefined });
+    await income.save();
+    res.json(income);
+  } catch { res.status(500).json({ message: "Não foi possível atualizar este ciclo." }); }
+});
+
+app.delete("/incomes/:id", authMiddleware, async (req, res) => {
+  try {
+    const income = await Income.findOneAndDelete({ _id: req.params.id, user: req.userId });
+    if (!income) return res.status(404).json({ message: "Receita não encontrada." });
+    res.status(204).end();
+  } catch { res.status(500).json({ message: "Não foi possível excluir a receita." }); }
+});
 
 // Planos compartilhados e pagamentos mensais
 app.get("/shared-plans", authMiddleware, async (req, res) => {

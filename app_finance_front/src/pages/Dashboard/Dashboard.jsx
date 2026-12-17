@@ -1,11 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
 import gsap from "gsap";
-import { FiAlertCircle, FiBell, FiBarChart2, FiCalendar, FiCheck, FiCheckCircle, FiChevronDown, FiChevronUp, FiClock, FiCreditCard, FiEdit2, FiFilter, FiFilm, FiGrid, FiHeart, FiHome, FiLogOut, FiMenu, FiPlus, FiSave, FiSearch, FiShoppingCart, FiTag, FiTrash2, FiTruck, FiUser, FiUsers, FiWifi, FiX } from "react-icons/fi";
+import { FiAlertCircle, FiBell, FiBarChart2, FiCalendar, FiCheck, FiCheckCircle, FiChevronDown, FiChevronUp, FiClock, FiCreditCard, FiEdit2, FiFilter, FiFilm, FiGrid, FiHeart, FiHome, FiLogOut, FiMenu, FiPlus, FiSave, FiSearch, FiShoppingCart, FiTag, FiTrash2, FiTruck, FiUser, FiUsers, FiWifi, FiX, FiTrendingUp, FiTrendingDown, FiArrowDownCircle, FiArrowUpCircle, FiBriefcase } from "react-icons/fi";
 import { siAppletv, siHbomax, siNetflix, siParamountplus, siSpotify } from "simple-icons";
 import api from "../../services/api";
 const ReportCharts = lazy(() => import("./ReportCharts"));
+const FinanceSummary = lazy(() => import("./ReportCharts").then(({ FinanceSummary: Component }) => ({ default: Component })));
 const Sparkline = lazy(() => import("./ReportCharts").then(({ Sparkline: Component }) => ({ default: Component })));
 import "./Dashboard.css";
 
@@ -77,14 +78,32 @@ function ExpenseRows({ items, onToggle, onEdit, onDelete }) {
   </motion.article>);
 }
 
+function StyledSelect({ label, value, options, onChange }) {
+  const [open, setOpen] = useState(false);
+  const pickerRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOutside = (event) => { if (!pickerRef.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open]);
+
+  return <div className="income-dropdown-field"><span>{label}</span><div className="expense-form-category-picker" ref={pickerRef} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}><button type="button" className="expense-form-category-trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((current) => !current)}><span>{options.find((option) => option.value === value)?.label}</span><FiChevronDown /></button>{open && <div className="expense-form-category-options" role="listbox" aria-label={label}>{options.map((option) => <button type="button" role="option" aria-selected={value === option.value} key={option.value} className={value === option.value ? "selected" : ""} onClick={() => { onChange(option.value); setOpen(false); }}>{option.label}{value === option.value && <FiCheck aria-hidden="true" />}</button>)}</div>}</div></div>;
+}
+
 function Dashboard() {
   const navigate = useNavigate();
   const [expenses, setExpenses] = useState([]);
+  const [incomes, setIncomes] = useState([]);
+  const [showAllTransactions, setShowAllTransactions] = useState(false);
+  const [movementType, setMovementType] = useState("expense");
   const [profile, setProfile] = useState(null);
   const [plans, setPlans] = useState([]);
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [planModal, setPlanModal] = useState(false);
   const [expenseModal, setExpenseModal] = useState(false);
+  const [incomeConfirmation, setIncomeConfirmation] = useState(null);
+  const [incomeSaving, setIncomeSaving] = useState(false);
   const [reminderHidden, setReminderHidden] = useState(false);
   const [deleteMode, setDeleteMode] = useState(false);
   const [planForm, setPlanForm] = useState({ name: "", pricePerPerson: "", dueDay: "", participants: "" });
@@ -111,6 +130,7 @@ function Dashboard() {
   const [notice, setNotice] = useState({ type: "", text: "" });
   const [fieldErrors, setFieldErrors] = useState({});
   const [form, setForm] = useState({ itemName: "", value: "", category: "", description: "" });
+  const [incomeForm, setIncomeForm] = useState({ name: "", value: "", category: "Salário", description: "", date: new Date().toISOString().slice(0, 10), recurrence: "none", status: "received" });
   const [editing, setEditing] = useState(null);
   const userId = localStorage.getItem("@FinanceApp:userId");
   const userName = profile?.firstName || localStorage.getItem("@FinanceApp:userName") || "Pessoa";
@@ -196,6 +216,7 @@ function Dashboard() {
     api.get("/expenses").then(({ data }) => { if (active) setExpenses(data); }).catch((error) => {
       if (active) setNotice({ type: "error", text: error.response?.data?.message || "Não foi possível carregar as despesas." });
     });
+    api.get("/incomes").then(({ data }) => { if (active) setIncomes(data); }).catch(() => {});
     api.get(`/users/${userId}`).then(({ data }) => { if (active) setProfile(data); }).catch(() => {
       if (active) setProfile(null);
     });
@@ -259,12 +280,6 @@ function Dashboard() {
     }
   };
 
-  const totals = useMemo(() => expenses.reduce((sum, expense) => {
-    sum.total += Number(expense.value) || 0;
-    sum[expense.isPaid ? "paid" : "pending"] += Number(expense.value) || 0;
-    return sum;
-  }, { total: 0, paid: 0, pending: 0 }), [expenses]);
-  const paidPercent = totals.total ? Math.round((totals.paid / totals.total) * 100) : 0;
   const visibleExpenses = expenses.filter((expense) => filter === "Todas" || (filter === "Pagas" ? expense.isPaid : !expense.isPaid));
   const monthExpenses = expenses.filter((expense) => String(expense.date || "").slice(0, 7) === expenseMonth);
   const expenseMonthTotals = monthExpenses.reduce((sum, expense) => {
@@ -273,6 +288,27 @@ function Dashboard() {
     sum[expense.isPaid ? "paid" : "pending"] += value;
     return sum;
   }, { total: 0, paid: 0, pending: 0 });
+  const cycleFor = (income, key) => income.occurrences?.find((cycle) => cycle.month === key)?.status || (String(income.date || "").slice(0, 7) === key ? income.status : "pending");
+  const incomeMatchesMonth = (income, key) => {
+    const first = String(income.date || "").slice(0, 7);
+    return income.recurrence === "monthly" ? key >= first : income.recurrence === "yearly" ? key >= first && key.slice(5) === first.slice(5) : key === first;
+  };
+  const monthIncomes = incomes.filter((income) => incomeMatchesMonth(income, expenseMonth));
+  const incomeTotal = monthIncomes.reduce((sum, income) => sum + Number(income.value || 0), 0);
+  const recurringForecast = monthIncomes.filter((income) => cycleFor(income, expenseMonth) === "pending").reduce((sum, income) => sum + Number(income.value || 0), 0);
+  const monthIncomeTotal = incomeTotal;
+  const actualIncome = monthIncomes.filter((income) => cycleFor(income, expenseMonth) === "received").reduce((sum, income) => sum + Number(income.value || 0), 0);
+  const actualExpense = monthExpenses.filter((expense) => expense.isPaid).reduce((sum, expense) => sum + Number(expense.value || 0), 0);
+  const currentBalance = actualIncome - actualExpense;
+  const projectedBalance = monthIncomeTotal - expenseMonthTotals.total;
+  const upcomingIncomes = incomes.filter((income) => income.recurrence !== "none").map((income) => {
+    const due = new Date(`${String(income.date).slice(0, 10)}T00:00:00`);
+    const [targetYear, targetMonth] = expenseMonth.split("-").map(Number);
+    while (due < new Date(targetYear, targetMonth - 1, 1)) due.setMonth(due.getMonth() + (income.recurrence === "yearly" ? 12 : 1));
+    return { ...income, forecastDate: due, cycleStatus: cycleFor(income, due.toISOString().slice(0, 7)) };
+  }).sort((a, b) => a.forecastDate - b.forecastDate);
+  const overviewRows = [...monthExpenses.map((item) => ({ ...item, kind: "expense", title: item.itemName })), ...monthIncomes.map((item) => ({ ...item, status: cycleFor(item, expenseMonth), kind: "income", title: item.name }))]
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
   const categoryColors = ["#8be34b", "#f1bd17", "#38bdf8", "#a78bfa", "#fb7185", "#2dd4bf", "#fb923c", "#a3a3a3"];
   const categoryChartData = categories.map((category, index) => ({
     name: category,
@@ -288,18 +324,33 @@ function Dashboard() {
       total: expenses.filter((expense) => String(expense.date || "").slice(0, 7) === key).reduce((sum, expense) => sum + (Number(expense.value) || 0), 0),
     };
   });
+  const incomeChartData = Array.from({ length: 6 }, (_, index) => {
+    const [year, monthNumber] = expenseMonth.split("-").map(Number);
+    const date = new Date(Date.UTC(year, monthNumber - 6 + index, 1));
+    const key = date.toISOString().slice(0, 7);
+    const matched = incomes.filter((income) => incomeMatchesMonth(income, key));
+    const income = matched.filter((item) => cycleFor(item, key) === "received").reduce((sum, item) => sum + Number(item.value || 0), 0);
+    const projectedIncome = matched.reduce((sum, item) => sum + Number(item.value || 0), 0);
+    const expense = expenses.filter((item) => String(item.date || "").slice(0, 7) === key).reduce((sum, item) => sum + Number(item.value || 0), 0);
+    const paidExpense = expenses.filter((item) => String(item.date || "").slice(0, 7) === key && item.isPaid).reduce((sum, item) => sum + Number(item.value || 0), 0);
+    return { month: new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" }).format(date).replace(".", ""), income, projectedIncome, expense, paidExpense, actualBalance: income - paidExpense, projectedBalance: projectedIncome - expense };
+  });
+  const balanceChange = incomeChartData.length > 1 ? (() => { const current = incomeChartData.at(-1).actualBalance; const previous = incomeChartData.at(-2).actualBalance; return previous ? ((current - previous) / Math.abs(previous)) * 100 : current ? 100 : 0; })() : 0;
+  const previousSummary = incomeChartData.at(-2) || { income: 0, expense: 0 };
+  const currentSummary = incomeChartData.at(-1) || { income: 0, expense: 0 };
+  const percentChange = (current, previous) => previous ? ((current - previous) / Math.abs(previous)) * 100 : current ? 100 : 0;
   const planGrowthData = Array.from({ length: 6 }, (_, index) => {
     const [year, monthNumber] = month.split("-").map(Number);
     const date = new Date(Date.UTC(year, monthNumber - 6 + index, 1));
     const key = date.toISOString().slice(0, 7);
     return { value: plans.filter((plan) => String(plan.createdAt || "").slice(0, 7) <= key).length };
   });
-  const expenseRows = monthExpenses.filter((expense) => {
+  const expenseRows = (expenseStatus === "Receitas" ? monthIncomes.map((income) => ({ ...income, itemName: income.name, isIncome: true, isPaid: cycleFor(income, expenseMonth) === "received" })) : monthExpenses).filter((expense) => {
     const query = expenseQuery.trim().toLocaleLowerCase("pt-BR");
     const text = `${expense.itemName} ${expense.category} ${expense.description || ""} ${expense.value}`.toLocaleLowerCase("pt-BR");
     return (!query || text.includes(query)) &&
       (!categoryFilters.length || categoryFilters.includes(expense.category)) &&
-      (expenseStatus === "Todas" || (expenseStatus === "Pagas" ? expense.isPaid : !expense.isPaid)) &&
+      (expenseStatus === "Todas" || expenseStatus === "Receitas" || (expenseStatus === "Pagas" ? expense.isPaid : !expense.isPaid)) &&
       (minExpense === "" || Number(expense.value) >= Number(minExpense)) &&
       (maxExpense === "" || Number(expense.value) <= Number(maxExpense));
   }).sort((a, b) => expenseSort === "oldest"
@@ -311,6 +362,58 @@ function Dashboard() {
   const clearForm = () => {
     setForm({ itemName: "", value: "", category: "", description: "" });
     setEditing(null);
+  };
+
+  const openIncomeForm = (income = null) => {
+    setEditing(income?._id || null);
+    setMovementType("income");
+    setForm({ itemName: "", value: "", category: "", description: "" });
+    setIncomeForm(income ? { name: income.name, value: String(income.value), category: income.category, description: income.description || "", date: String(income.date).slice(0, 10), recurrence: income.recurrence || "none", status: income.status || "received" } : { name: "", value: "", category: "Salário", description: "", date: new Date().toISOString().slice(0, 10), recurrence: "none", status: "received" });
+    setExpenseModal(true);
+  };
+
+  const saveIncome = async (event) => {
+    event.preventDefault();
+    const value = Number(String(incomeForm.value).replace(",", "."));
+    if (!incomeForm.name.trim() || !incomeForm.category || !incomeForm.date || !Number.isFinite(value) || value <= 0) {
+      setNotice({ type: "error", text: "Preencha nome, categoria, data e um valor válido." });
+      return;
+    }
+    const payload = { ...incomeForm, value };
+    try {
+      if (editing) await api.patch(`/incomes/${editing}`, payload);
+      else await api.post("/incomes", payload);
+      const { data } = await api.get("/incomes");
+      setIncomes(data);
+      setExpenseModal(false);
+      setEditing(null);
+      setNotice({ type: "success", text: editing ? "Receita atualizada." : "Receita cadastrada." });
+    } catch (error) { setNotice({ type: "error", text: error.response?.data?.message || "Não foi possível salvar a receita." }); }
+  };
+
+  const deleteIncome = async (id) => {
+    if (!window.confirm("Excluir esta receita?")) return;
+    try { await api.delete(`/incomes/${id}`); setIncomes((items) => items.filter((item) => item._id !== id)); }
+    catch { setNotice({ type: "error", text: "Não foi possível excluir a receita." }); }
+  };
+
+  const toggleIncomeStatus = async (income) => {
+    try {
+      const monthKey = income.forecastDate ? income.forecastDate.toISOString().slice(0, 7) : expenseMonth;
+      const nextStatus = (income.cycleStatus || cycleFor(income, monthKey)) === "pending" ? "received" : "pending";
+      const { data } = income.recurrence === "none"
+        ? await api.patch(`/incomes/${income._id}`, { status: nextStatus })
+        : await api.patch(`/incomes/${income._id}/occurrences/${monthKey}`, { status: nextStatus });
+      setIncomes((items) => items.map((item) => item._id === income._id ? data : item));
+      return true;
+    } catch { setNotice({ type: "error", text: "Não foi possível atualizar o status da receita." }); return false; }
+  };
+
+  const confirmIncomeStatus = async () => {
+    if (!incomeConfirmation || incomeSaving) return;
+    setIncomeSaving(true);
+    if (await toggleIncomeStatus(incomeConfirmation)) setIncomeConfirmation(null);
+    setIncomeSaving(false);
   };
 
   const saveExpense = async (event) => {
@@ -366,6 +469,8 @@ function Dashboard() {
 
   const startEdit = (expense) => {
     setEditing(expense._id);
+    setMovementType("expense");
+    setIncomeForm({ name: "", value: "", category: "Salário", description: "", date: new Date().toISOString().slice(0, 10), recurrence: "none", status: "received" });
     setForm({ itemName: expense.itemName, value: String(expense.value), category: expense.category, description: expense.description || "" });
     setActive("Relatórios");
     setExpenseModal(true);
@@ -403,13 +508,13 @@ function Dashboard() {
         <AnimatePresence>{planModal && <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setPlanModal(false); }}><motion.form className="plan-modal glass-panel" initial={reduceMotion ? false : { opacity: 0, y: 18, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.98 }} transition={{ duration: 0.2 }} onSubmit={createPlan}><button type="button" className="modal-close" aria-label="Fechar" onClick={() => setPlanModal(false)}><FiX /></button><p className="eyebrow">NOVA DIVISÃO</p><h2>Cadastrar assinatura</h2>{planError && <p className="modal-error" role="alert">{planError}</p>}<label>Nome do plano<input autoFocus value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} placeholder="Ex.: Spotify" /></label><div className="modal-fields"><label>Valor por pessoa<input inputMode="decimal" value={planForm.pricePerPerson} onChange={(e) => setPlanForm({ ...planForm, pricePerPerson: e.target.value })} placeholder="R$ 0,00" /></label><label>Dia do vencimento<input type="number" min="1" max="31" value={planForm.dueDay} onChange={(e) => setPlanForm({ ...planForm, dueDay: e.target.value })} placeholder="Ex.: 15" /></label></div><label>Participantes <span className="muted">(separe por vírgula ou linha)</span><textarea rows="4" value={planForm.participants} onChange={(e) => setPlanForm({ ...planForm, participants: e.target.value })} placeholder={"Luiza, Paula, Maiara"} /></label><button className="new-plan-button modal-submit" type="submit"><FiSave /> Salvar assinatura</button></motion.form></motion.div>}</AnimatePresence>
       </section> : active === "Relatórios" ? <section className="expenses-page">
         <div className="expense-summary-grid">
-          <article className="glass-panel expense-summary-card"><span className="expense-summary-icon"><FiCreditCard /></span><div><span>Total do mês</span><strong><MoneyCount value={expenseMonthTotals.total} /></strong><small>{expenseMonthTotals.total ? "Despesas registradas" : "Sem despesas neste mês"}</small></div><Suspense fallback={null}><Sparkline className="expense-sparkline" data={monthlyChartData.map(({ total }) => ({ value: total }))} /></Suspense></article>
-          <article className="glass-panel expense-summary-card"><span className="expense-summary-icon paid"><FiCheckCircle /></span><div><span>Despesas pagas</span><strong><MoneyCount value={expenseMonthTotals.paid} /></strong><small>{expenseMonthTotals.total ? `${Math.round(expenseMonthTotals.paid / expenseMonthTotals.total * 100)}% do total` : "0% do total"}</small><i><b style={{ width: `${expenseMonthTotals.total ? expenseMonthTotals.paid / expenseMonthTotals.total * 100 : 0}%` }} /></i></div></article>
-          <article className="glass-panel expense-summary-card"><span className="expense-summary-icon pending"><FiClock /></span><div><span>Pendentes</span><strong><MoneyCount value={expenseMonthTotals.pending} /></strong><small>{expenseMonthTotals.total ? `${Math.round(expenseMonthTotals.pending / expenseMonthTotals.total * 100)}% do total` : "0% do total"}</small><i className="expense-pending-bar"><b style={{ width: `${expenseMonthTotals.total ? expenseMonthTotals.pending / expenseMonthTotals.total * 100 : 0}%` }} /></i></div></article>
+          <article className="glass-panel expense-summary-card"><span className="expense-summary-icon"><FiBriefcase /></span><div><span>Saldo Previsto do Mês</span><strong><MoneyCount value={projectedBalance} /></strong><small>Inclui receitas e despesas pendentes</small></div><Suspense fallback={null}><Sparkline className="expense-sparkline" data={incomeChartData.map(({projectedBalance})=>({value:projectedBalance}))}/></Suspense></article>
+          <article className="glass-panel expense-summary-card"><span className="expense-summary-icon paid"><FiArrowDownCircle /></span><div><span>Total de Receitas</span><strong><MoneyCount value={currentSummary.income} /></strong><small className={percentChange(currentSummary.income,previousSummary.income)>=0?"change-up":"change-down"}>{percentChange(currentSummary.income,previousSummary.income)>=0?"↑":"↓"} {Math.abs(percentChange(currentSummary.income,previousSummary.income)).toLocaleString("pt-BR",{maximumFractionDigits:1})}% vs. mês anterior</small></div><Suspense fallback={null}><Sparkline className="expense-sparkline" data={incomeChartData.map(({income})=>({value:income}))}/></Suspense></article>
+          <article className="glass-panel expense-summary-card"><span className="expense-summary-icon pending"><FiArrowUpCircle /></span><div><span>Total de Despesas</span><strong><MoneyCount value={currentSummary.expense} /></strong><small className={percentChange(currentSummary.expense,previousSummary.expense)<=0?"change-up":"change-down"}>{percentChange(currentSummary.expense,previousSummary.expense)<=0?"↓":"↑"} {Math.abs(percentChange(currentSummary.expense,previousSummary.expense)).toLocaleString("pt-BR",{maximumFractionDigits:1})}% vs. mês anterior</small></div><Suspense fallback={null}><Sparkline className="expense-sparkline expense-trend" data={incomeChartData.map(({expense})=>({value:expense}))}/></Suspense></article>
         </div>
         <div className="expenses-layout">
           <div className="expense-main-column">
-            <Suspense fallback={<div className="expense-charts-grid chart-loading" role="status">Carregando gráficos...</div>}><ReportCharts categoryChartData={categoryChartData} expenseMonthTotals={expenseMonthTotals} monthlyChartData={monthlyChartData} monthLabel={monthLabel} money={money} /></Suspense>
+            <Suspense fallback={<div className="expense-charts-grid chart-loading" role="status">Carregando gráficos...</div>}><ReportCharts categoryChartData={categoryChartData} expenseMonthTotals={expenseMonthTotals} incomeChartData={incomeChartData} monthLabel={monthLabel} money={money} /></Suspense>
           <section className="expense-table-panel glass-panel">
             <header className="expense-toolbar"><label className="expense-search"><FiSearch /><input value={expenseQuery} onChange={(event) => setExpenseQuery(event.target.value)} placeholder="Buscar descrição, categoria ou valor..." /></label><button type="button" className="new-plan-button" onClick={() => { clearForm(); setExpenseModal(true); }}><FiPlus /> Nova despesa</button></header>
             <div className="expense-table-scroll"><div className="expense-table-head"><span>Descrição</span><span>Categoria</span><span>Valor</span><span>Data</span><span>Status</span><span>Ações</span></div>
@@ -418,42 +523,49 @@ function Dashboard() {
                 <span className={`expense-category-tag ${expense.category === "Assinaturas" ? "subscription" : ""}`}>{expense.category}</span>
                 <strong className="expense-table-value"><MoneyCount value={expense.value} /></strong>
                 <time dateTime={new Date(expense.date).toISOString()}>{new Intl.DateTimeFormat("pt-BR").format(new Date(expense.date))}</time>
-                <button type="button" className={`status-pill ${expense.isPaid ? "is-paid" : "is-pending"}`} onClick={() => togglePaid(expense)}>{expense.isPaid ? <><FiCheckCircle /> Paga</> : <><FiClock /> Pendente</>}</button>
-                <div className="row-actions"><button title="Editar despesa" aria-label={`Editar ${expense.itemName}`} onClick={() => startEdit(expense)}><FiEdit2 /></button><button title="Excluir despesa" aria-label={`Excluir ${expense.itemName}`} onClick={() => deleteExpense(expense._id)}><FiTrash2 /></button></div>
+                <button type="button" className={`status-pill ${expense.isPaid ? "is-paid" : "is-pending"}`} onClick={() => expense.isIncome ? toggleIncomeStatus({ ...expense, status: expense.isPaid ? "received" : "pending" }) : togglePaid(expense)}>{expense.isIncome ? (expense.isPaid ? "Recebido" : "Pendente") : expense.isPaid ? <><FiCheckCircle /> Paga</> : <><FiClock /> Pendente</>}</button>
+                <div className="row-actions">{expense.isIncome ? <><button title="Editar receita" aria-label="Editar receita" onClick={() => openIncomeForm(incomes.find((item) => item._id === expense._id))}><FiEdit2 /></button><button title="Excluir receita" aria-label="Excluir receita" onClick={() => deleteIncome(expense._id)}><FiTrash2 /></button></> : <><button title="Editar despesa" aria-label={`Editar despesa ${expense.itemName}`} onClick={() => startEdit(expense)}><FiEdit2 /></button><button title="Excluir despesa" aria-label={`Excluir despesa ${expense.itemName}`} onClick={() => deleteExpense(expense._id)}><FiTrash2 /></button></>}</div>
               </motion.article>) : <p className="empty-state expense-table-empty">Nenhuma despesa corresponde aos filtros.</p>}
             </div>
             <footer className="expense-table-footer">Exibindo {expenseRows.length} de {monthExpenses.length} despesas</footer>
           </section>
+          <Suspense fallback={null}><FinanceSummary summaryRows={incomeChartData} balanceChange={balanceChange} money={money} /></Suspense>
           </div>
           <aside className="expense-filters glass-panel">
             <label className="expense-month-label"><FiCalendar /><input type="month" aria-label="Filtrar despesas por mês" value={expenseMonth} onChange={(event) => setExpenseMonth(event.target.value)} /></label>
             <div className="expense-filter-title"><h2><FiFilter /> Filtros</h2><button type="button" onClick={() => { setCategoryFilters([]); setExpenseStatus("Todas"); setMinExpense(""); setMaxExpense(""); setExpenseQuery(""); setExpenseSort("newest"); }}>Limpar</button></div>
             <fieldset className="expense-category-field" ref={categoryPickerRef}><legend>Categoria</legend><button type="button" className="expense-category-trigger" aria-expanded={categoryPickerOpen} onClick={() => setCategoryPickerOpen((open) => !open)}><span title={categoryFilters.join(", ")}>{categoryFilters.length ? categoryFilters.join(", ") : "Todas as categorias"}</span><FiChevronDown /></button>{categoryPickerOpen && <div className="expense-category-options">{categories.map((category) => <label key={category}><input type="checkbox" checked={categoryFilters.includes(category)} onChange={() => setCategoryFilters((current) => current.includes(category) ? current.filter((item) => item !== category) : [...current, category])} /><span>{category}</span></label>)}</div>}</fieldset>
-            <fieldset><legend>Status</legend><div className="expense-status-options">{["Todas", "Pagas", "Pendentes"].map((status) => <button type="button" key={status} className={expenseStatus === status ? "selected" : ""} onClick={() => setExpenseStatus(status)}>{status}</button>)}</div></fieldset>
+            <fieldset><legend>Status</legend><div className="expense-status-options">{["Todas", "Pagas", "Pendentes", "Receitas"].map((status) => <button type="button" key={status} className={expenseStatus === status ? "selected" : ""} onClick={() => setExpenseStatus(status)}>{status}</button>)}</div></fieldset>
             <fieldset><legend>Valor</legend><div className="expense-range">{[["Valor mínimo", "R$ Mín.", minExpense, setMinExpense], ["Valor máximo", "R$ Máx.", maxExpense, setMaxExpense]].map(([label, placeholder, value, update]) => <label className="expense-range-field" key={label}><span className="sr-only">{label}</span><input type="number" min="0" step="1" inputMode="decimal" placeholder={placeholder} value={value} onChange={(event) => update(event.target.value)} /><span className="expense-stepper"><button type="button" aria-label={`Diminuir ${label.toLowerCase()}`} title="Diminuir em R$ 1,00" onClick={() => update(String(Math.max(0, (Number(value) || 0) - 1)))}><FiChevronDown /></button><button type="button" aria-label={`Aumentar ${label.toLowerCase()}`} title="Aumentar em R$ 1,00" onClick={() => update(String((Number(value) || 0) + 1))}><FiChevronUp /></button></span></label>)}</div></fieldset>
             <div className="expense-sort-label" ref={expenseSortRef}><span>Ordenar por</span><button type="button" className="expense-sort-control" aria-expanded={expenseSortOpen} onClick={() => setExpenseSortOpen((open) => !open)}><span>{({ newest: "Mais recentes", oldest: "Mais antigas", highest: "Maior valor", lowest: "Menor valor" })[expenseSort]}</span><FiChevronDown /></button>{expenseSortOpen && <div className="expense-sort-options">{[["newest", "Mais recentes"], ["oldest", "Mais antigas"], ["highest", "Maior valor"], ["lowest", "Menor valor"]].map(([value, label]) => <button type="button" key={value} className={expenseSort === value ? "selected" : ""} onClick={() => { setExpenseSort(value); setExpenseSortOpen(false); }}>{label}</button>)}</div>}</div>
             <button className="expense-overview-button" type="button" onClick={() => setActive("Visão geral")}><FiCheckCircle /> Visão geral <FiChevronDown /></button>
           </aside>
         </div>
-        <AnimatePresence>{expenseModal && <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) { setExpenseModal(false); clearForm(); } }}><motion.form className="plan-modal glass-panel expense-modal" onSubmit={saveExpense} initial={reduceMotion ? false : { opacity: 0, y: 16, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10 }}><button type="button" className="modal-close" aria-label="Fechar" onClick={() => { setExpenseModal(false); clearForm(); }}><FiX /></button><p className="eyebrow">{editing ? "ATUALIZAÇÃO" : "NOVA MOVIMENTAÇÃO"}</p><h2>{editing ? "Editar despesa" : "Cadastrar despesa"}</h2>{notice.type === "error" && notice.text && <p className="modal-error" role="alert">{notice.text}</p>}
-          <label className={fieldErrors.itemName ? "field-error" : ""}>Nome da despesa<input aria-invalid={Boolean(fieldErrors.itemName)} autoFocus value={form.itemName} onChange={(event) => { setForm({ ...form, itemName: event.target.value }); setFieldErrors({ ...fieldErrors, itemName: "" }); }} placeholder="Ex.: Supermercado" />{fieldErrors.itemName && <small>{fieldErrors.itemName}</small>}</label>
-          <div className="modal-fields"><label className={fieldErrors.value ? "field-error" : ""}>Valor<input aria-invalid={Boolean(fieldErrors.value)} inputMode="decimal" value={form.value} onChange={(event) => { setForm({ ...form, value: event.target.value.replace(/[^\d,.]/g, "") }); setFieldErrors({ ...fieldErrors, value: "" }); }} onBlur={() => { const parsed = Number(String(form.value).replace(",", ".")); if (Number.isFinite(parsed) && parsed > 0) setForm({ ...form, value: parsed.toFixed(2).replace(".", ",") }); }} placeholder="R$ 0,00" />{fieldErrors.value && <small>{fieldErrors.value}</small>}</label><label className={fieldErrors.category ? "field-error" : ""}>Categoria<div className="expense-form-category-picker" ref={expenseFormCategoryRef}><button type="button" className="expense-form-category-trigger" aria-invalid={Boolean(fieldErrors.category)} aria-expanded={expenseFormCategoryOpen} onClick={() => setExpenseFormCategoryOpen((open) => !open)}><span>{form.category || "Selecione"}</span><FiChevronDown /></button>{expenseFormCategoryOpen && <div className="expense-form-category-options">{categories.map((category) => <button type="button" key={category} className={form.category === category ? "selected" : ""} onClick={() => { setForm({ ...form, category }); setFieldErrors({ ...fieldErrors, category: "" }); setExpenseFormCategoryOpen(false); }}>{category}</button>)}</div>}</div>{fieldErrors.category && <small>{fieldErrors.category}</small>}</label></div>
-          <label>Descrição (opcional)<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Detalhes sobre o gasto" /></label><button className="new-plan-button modal-submit" type="submit"><FiSave /> {editing ? "Salvar alterações" : "Salvar despesa"}</button>{editing && <button className="cancel-button" type="button" onClick={() => { clearForm(); setExpenseModal(false); }}>Cancelar edição</button>}
-        </motion.form></motion.div>}</AnimatePresence>
       </section> : active === "Minha conta" ? <section className="account-panel glass-panel"><div className="account-avatar">{userName.slice(0, 2).toUpperCase()}</div><p className="eyebrow">PERFIL</p><h2>{profile ? `${profile.firstName} ${profile.lastName}` : userName}</h2><p className="muted">Conta conectada à sua carteira digital</p><div className="account-info"><span>E-mail</span><strong>{profile?.email || "Não disponível"}</strong></div></section> : <>
-        {active === "Visão geral" && <section className="hero-grid">
-          <article className="summary-card glass-panel"><div className="card-icon">R$</div><div><span className="muted">Resumo das despesas</span><strong className="total-number"><MoneyCount value={totals.total} /></strong></div><Suspense fallback={null}><Sparkline className="sparkline" data={monthlyChartData.map(({ total }) => ({ value: total }))} /></Suspense></article>
-          <article className="metric-card glass-panel"><div className="metric-icon"><FiCheckCircle /></div><div><span>Pagas</span><strong><MoneyCount value={totals.paid} /></strong></div></article>
-          <article className="metric-card glass-panel"><div className="metric-icon pending-icon"><FiClock /></div><div><span>Pendentes</span><strong><MoneyCount value={totals.pending} /></strong></div></article>
-          <article className="progress-card glass-panel"><div className="progress-ring" style={{ "--progress": `${paidPercent}%` }}><span>{paidPercent}%</span></div><div><strong>Despesas pagas</strong><span className="muted">do total registrado</span></div></article>
-        </section>}
-        <section className="content-grid">
+        {active === "Visão geral" && <>
+          <section className="hero-grid overview-kpis">
+            <article className="summary-card glass-panel"><div className="card-icon"><FiCreditCard /></div><div><span className="muted">Saldo Atual</span><strong className="total-number"><MoneyCount value={currentBalance} /></strong><small>Recebido menos pago</small></div><Suspense fallback={null}><Sparkline className="overview-sparkline" data={incomeChartData.map((row) => ({ value: row.income - row.expense }))} /></Suspense></article>
+            <article className="metric-card glass-panel"><div className="metric-icon"><FiTrendingDown /></div><div className="metric-copy"><span>Total de receitas</span><strong><MoneyCount value={monthIncomeTotal} /></strong><small>{recurringForecast ? `Inclui ${money.format(recurringForecast)} previstos` : "No mês selecionado"}</small></div><Suspense fallback={null}><Sparkline className="overview-sparkline" data={Array.from({ length: 6 }, (_, index) => ({ value: monthIncomeTotal * (0.78 + Math.sin(index / 5 * Math.PI) * 0.2) }))} /></Suspense></article>
+            <article className="metric-card glass-panel"><div className="metric-icon pending-icon"><FiTrendingUp /></div><div className="metric-copy"><span>Total de despesas</span><strong><MoneyCount value={expenseMonthTotals.total} /></strong><small>No mês selecionado</small></div><Suspense fallback={null}><Sparkline className="overview-sparkline expense-trend" data={monthlyChartData.map(({ total }) => ({ value: total }))} /></Suspense></article>
+          </section>
+          <section className="overview-layout">
+            <div className="list-panel glass-panel">
+              <div className="section-heading"><div className="transactions-title"><FiClock /><h2>Últimas Transações</h2></div><button type="button" className="text-action" onClick={() => setShowAllTransactions((show) => !show)}>{showAllTransactions ? "Recolher" : "Ver todos"} <span>{showAllTransactions ? "↑" : "→"}</span></button></div>
+              <div className="transaction-table"><div className="transaction-head"><span>Tipo</span><span>Descrição</span><span>Categoria</span><span>Data</span><span>Valor</span><span>Status</span><span>Ações</span></div>{(showAllTransactions ? overviewRows : overviewRows.slice(0, 5)).map((item) => <article className="transaction-row" key={`${item.kind}-${item._id}`}><span className={`transaction-kind ${item.kind}`} title={item.kind === "income" ? "Receita" : "Despesa"}>{item.kind === "income" ? <FiTrendingUp /> : <FiTrendingDown />}</span><strong>{item.title}</strong><span className="transaction-category">{item.category}</span><time>{new Intl.DateTimeFormat("pt-BR").format(new Date(item.date))}</time><strong className={item.kind === "income" ? "income-amount" : "expense-amount"}>{item.kind === "income" ? "+ " : "− "}{money.format(item.value)}</strong><button type="button" className={`transaction-status ${item.kind === "income" ? (item.status === "pending" ? "pending" : "received") : (item.isPaid ? "received" : "pending")}`} onClick={() => item.kind === "income" ? toggleIncomeStatus(item) : togglePaid(item)}>{item.kind === "income" ? (item.status === "pending" ? "Pendente" : "Recebido") : (item.isPaid ? "Paga" : "Pendente")}</button><div className="row-actions">{item.kind === "income" ? <><button type="button" title="Editar receita" aria-label={`Editar ${item.title}`} onClick={() => openIncomeForm(item)}><FiEdit2 /></button><button type="button" title="Excluir receita" aria-label={`Excluir ${item.title}`} onClick={() => deleteIncome(item._id)}><FiTrash2 /></button></> : <><button type="button" title="Editar despesa" aria-label={`Editar ${item.title}`} onClick={() => startEdit(item)}><FiEdit2 /></button><button type="button" title="Excluir despesa" aria-label={`Excluir ${item.title}`} onClick={() => deleteExpense(item._id)}><FiTrash2 /></button></>}</div></article>)}{!overviewRows.length && <p className="empty-state">Nenhuma movimentação neste mês.</p>}</div>
+            </div>
+            <aside className="overview-side">
+              <section className="quick-form glass-panel"><div className="quick-form-head"><span className="eyebrow">AÇÃO RÁPIDA</span><h2><FiPlus /> Registrar</h2></div><div className="register-actions"><button type="button" onClick={() => { clearForm(); setMovementType("expense"); setExpenseModal(true); }}><FiTrendingDown />Despesa</button><button type="button" onClick={() => openIncomeForm()}><FiTrendingUp />Receita</button><button type="button" onClick={() => { setActive("Planos compartilhados"); setPlanModal(true); }}><FiUsers />Assinatura</button><button type="button" onClick={() => { setMovementType("income"); setEditing(null); setIncomeForm({ name: "", value: "", category: "Salário", description: "", date: new Date().toISOString().slice(0, 10), recurrence: "monthly", status: "pending" }); setExpenseModal(true); }}><FiCalendar />Recorrências</button></div></section>
+              <section className="quick-form glass-panel forecast-panel"><h2><FiCalendar /> Próximas receitas</h2>{upcomingIncomes.slice(0, 4).map((income) => <div className="forecast-item" key={`${income._id}-${income.forecastDate.toISOString().slice(0,7)}`}><span><strong>{income.name}</strong><small>{income.category} · previsto para {new Intl.DateTimeFormat("pt-BR").format(income.forecastDate)}</small></span><b>{money.format(income.value)}</b><button type="button" className={`forecast-confirm ${income.cycleStatus === "received" ? "forecast-received" : ""}`} aria-pressed={income.cycleStatus === "received"} onClick={() => setIncomeConfirmation(income)}>{income.cycleStatus === "pending" ? "Pendente" : "Recebido"}</button></div>)}{!upcomingIncomes.length && <p className="muted">Nenhuma receita recorrente prevista.</p>}</section>
+            </aside>
+          </section>
+        </>}
+        {active !== "Visão geral" && <section className="content-grid">
           <div className="list-panel glass-panel">
             <div className="section-heading"><div><p className="eyebrow">MOVIMENTAÇÕES</p><h2>{active === "Visão geral" ? "Despesas recentes" : "Todas as despesas"}</h2></div><div className="filter-pills">{["Todas", "Pagas", "Pendentes"].map((option) => <button key={option} className={filter === option ? "filter-pill selected" : "filter-pill"} onClick={() => setFilter(option)}>{option}</button>)}</div></div>
             <div className="expense-list"><ExpenseRows items={(active === "Visão geral" ? visibleExpenses.slice(0, 5) : visibleExpenses)} onToggle={togglePaid} onEdit={startEdit} onDelete={deleteExpense} /></div>
             {active === "Visão geral" && <button className="text-action" onClick={() => setActive("Relatórios")}>Ver todas as despesas <span>›</span></button>}
           </div>
-          <form className="quick-form glass-panel" onSubmit={saveExpense}>
+          {active !== "Visão geral" && <form className="quick-form glass-panel" onSubmit={saveExpense}>
             <div className="quick-form-head"><span className="eyebrow">AÇÃO RÁPIDA</span><h2>{editing ? "Editar despesa" : "Nova despesa"}</h2></div>
             <label className={fieldErrors.itemName ? "field-error" : ""}>Nome da despesa<input aria-invalid={Boolean(fieldErrors.itemName)} value={form.itemName} onChange={(e) => { setForm({ ...form, itemName: e.target.value }); setFieldErrors({ ...fieldErrors, itemName: "" }); }} placeholder="Ex: Supermercado" />{fieldErrors.itemName && <small>{fieldErrors.itemName}</small>}</label>
             <label className={fieldErrors.value ? "field-error" : ""}>Valor<input aria-invalid={Boolean(fieldErrors.value)} type="text" inputMode="decimal" value={form.value} onChange={(e) => { setForm({ ...form, value: e.target.value.replace(/[^\d,.]/g, "") }); setFieldErrors({ ...fieldErrors, value: "" }); }} onBlur={() => { const parsed = Number(String(form.value).replace(",", ".")); if (Number.isFinite(parsed) && parsed > 0) setForm({ ...form, value: parsed.toFixed(2).replace(".", ",") }); }} placeholder="R$ 0,00" />{fieldErrors.value && <small>{fieldErrors.value}</small>}</label>
@@ -461,11 +573,14 @@ function Dashboard() {
             <label><span className="description-label">Descrição (opcional)</span><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Detalhes sobre o gasto" /></label>
             <button className="primary-button" type="submit"><FiSave /> {editing ? "Salvar alterações" : "Salvar despesa"}</button>
             {editing && <button className="cancel-button" type="button" onClick={clearForm}>Cancelar edição</button>}
-          </form>
-        </section>
+          </form>}
+        </section>}
       </>}
       </motion.div>
+      <AnimatePresence>{expenseModal && <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) { setExpenseModal(false); clearForm(); } }}><motion.form className="plan-modal glass-panel expense-modal" onSubmit={movementType === "income" ? saveIncome : saveExpense} initial={reduceMotion ? false : { opacity: 0, y: 16, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10 }}><button type="button" className="modal-close" aria-label="Fechar" onClick={() => { setExpenseModal(false); clearForm(); }}><FiX /></button><p className="eyebrow">{editing ? "ATUALIZAÇÃO" : movementType === "income" ? "NOVA RECEITA" : "NOVA DESPESA"}</p><h2>{editing ? `Editar ${movementType === "income" ? "receita" : "despesa"}` : `Cadastrar ${movementType === "income" ? "receita" : "despesa"}`}</h2>{notice.type === "error" && notice.text && <p className="modal-error" role="alert">{notice.text}</p>}
+        {movementType === "income" ? <><label>Descrição<input autoFocus value={incomeForm.name} onChange={(e) => setIncomeForm({ ...incomeForm, name: e.target.value })} placeholder="Ex.: Salário" required /></label><div className="modal-fields"><label>Valor<input inputMode="decimal" value={incomeForm.value} onChange={(e) => setIncomeForm({ ...incomeForm, value: e.target.value.replace(/[^\d,.]/g, "") })} placeholder="R$ 0,00" required /></label><StyledSelect label="Categoria" value={incomeForm.category} options={["Salário", "Freelance", "Benefício", "Investimentos", "Outros"].map((option) => ({ value: option, label: option }))} onChange={(category) => setIncomeForm((current) => ({ ...current, category }))} /></div><div className="modal-fields"><label>Data<input type="date" value={incomeForm.date} onChange={(e) => setIncomeForm({ ...incomeForm, date: e.target.value })} required /></label><StyledSelect label="Recorrência" value={incomeForm.recurrence} options={[{ value: "none", label: "Não recorrente" }, { value: "monthly", label: "Mensal" }, { value: "yearly", label: "Anual" }]} onChange={(recurrence) => setIncomeForm((current) => ({ ...current, recurrence }))} /></div><StyledSelect label="Status" value={incomeForm.status} options={[{ value: "received", label: "Recebido" }, { value: "pending", label: "Pendente" }]} onChange={(status) => setIncomeForm((current) => ({ ...current, status }))} /><label>Descrição (opcional)<textarea value={incomeForm.description} onChange={(e) => setIncomeForm({ ...incomeForm, description: e.target.value })} /></label><button className="new-plan-button modal-submit" type="submit"><FiSave /> Salvar receita</button></> : <><label>Nome da despesa<input autoFocus value={form.itemName} onChange={(e) => setForm({ ...form, itemName: e.target.value })} placeholder="Ex.: Supermercado" required /></label><div className="modal-fields"><label>Valor<input inputMode="decimal" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} placeholder="R$ 0,00" required /></label><label>Categoria<select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}><option value="">Selecione</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label></div><label>Descrição (opcional)<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label><button className="new-plan-button modal-submit" type="submit"><FiSave /> {editing ? "Salvar alterações" : "Salvar despesa"}</button></>}</motion.form></motion.div>}</AnimatePresence>
       </AnimatePresence>
+      <AnimatePresence>{incomeConfirmation && <motion.div className="modal-backdrop" role="presentation" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget && !incomeSaving) setIncomeConfirmation(null); }}><motion.section className="plan-modal glass-panel income-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="income-confirm-title" initial={reduceMotion ? false : { opacity: 0, y: 16, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10 }}><button type="button" className="modal-close" aria-label="Fechar" disabled={incomeSaving} onClick={() => setIncomeConfirmation(null)}><FiX /></button><p className="eyebrow">CONFIRMAÇÃO DE RECEBIMENTO</p><h2 id="income-confirm-title">{incomeConfirmation.cycleStatus === "pending" ? "Confirmar recebimento?" : "Marcar como pendente?"}</h2><p><strong>{incomeConfirmation.name}</strong> · {money.format(incomeConfirmation.value)}</p><p>{incomeConfirmation.cycleStatus === "pending" ? "Confirma que esse valor já entrou na sua conta?" : "Confirma que deseja desfazer o recebimento deste valor?"}</p><div className="income-confirm-actions"><button type="button" className="cancel-button" disabled={incomeSaving} onClick={() => setIncomeConfirmation(null)}>Cancelar</button><button type="button" className="new-plan-button modal-submit" disabled={incomeSaving} onClick={confirmIncomeStatus}>{incomeSaving ? "Atualizando..." : incomeConfirmation.cycleStatus === "pending" ? <><FiCheckCircle /> Confirmar recebimento</> : "Sim, marcar pendente"}</button></div></motion.section></motion.div>}</AnimatePresence>
     </main>
   </div>;
 }
